@@ -11,6 +11,24 @@ source .venv/bin/activate
 pip install -e .
 ```
 
+Para a interface gráfica (Ubuntu/Debian):
+
+```bash
+sudo apt install python3-tk    # somente se for usar a GUI
+```
+
+## Interface gráfica
+
+```bash
+dicomdir-gen-gui
+```
+
+Fluxo: escolher pasta de entrada → "Escanear pasta" → a tabela mostra as
+fatias (índice, arquivo, InstanceNumber, Z em mm, descrição da série) →
+preencher "Índices a remover" (ex.: `1-10,55-65`) ou selecionar linhas na
+tabela e clicar "Usar seleção" → "Gerar DICOMDIR". O log em tempo real
+mostra cada etapa (scan, rewrap se for Onis SC, validação, escrita).
+
 ## Uso rápido
 
 ```bash
