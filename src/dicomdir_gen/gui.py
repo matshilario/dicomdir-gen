@@ -25,6 +25,7 @@ from pathlib import Path
 
 from . import __version__
 from .errors import DicomDirGenError, OverwriteError
+from .filtering import classify as classify_sop
 from .fileset import build_and_write
 from .reorg import plan_layout, sanitize_fileset_id
 from .rewrap import diagnose as diagnose_rewrap
@@ -319,7 +320,32 @@ class DicomdirGenApp:
         cache = self.scan_cache
 
         instances = cache.instances
-        views = cache.views
+
+        # Passo 1: classificar por SOP Class e resolver mix.
+        classification = classify_sop(instances)
+        if classification.is_mixed or classification.dropped:
+            self._log("Classificação por SOP Class:")
+            for line in classification.summary_lines():
+                self._log(f"  - {line}")
+
+            decision = self._ask_mix_resolution(classification)
+            if decision == "cancel":
+                self._log("Cancelado pelo usuário.")
+                return
+            instances = classification.kept_ct[:]
+            if decision == "convert_sc" and classification.kept_sc:
+                instances += classification.kept_sc
+                # Força rewrap mesmo que o usuário tenha setado 'never' — a
+                # pergunta já foi feita agora.
+                self.rewrap_var.set("auto")
+
+        if not instances:
+            self._ui(lambda: messagebox.showerror(
+                "dicomdir-gen",
+                "Nenhuma instância CT ou Secondary Capture na pasta."))
+            return
+
+        views = list_slices(instances, cache.descriptions)
         remove_spec = self.trim_remove_var.get().strip()
         if remove_spec:
             try:
@@ -382,6 +408,72 @@ class DicomdirGenApp:
             f"{len(report.filtered)} fatias empacotadas.\n"
             f"Copie a pasta de saída inteira para a mídia de importação do TPS."
         ))
+
+    def _ask_mix_resolution(self, cls) -> str:
+        """Janela modal explicando o mix e oferecendo ações claras.
+
+        Retorna 'ct_only', 'convert_sc' ou 'cancel'.
+        """
+        import tkinter as tk
+        from tkinter import ttk
+        result = {"choice": "cancel"}
+
+        def set_choice(c):
+            result["choice"] = c
+            dlg.destroy()
+
+        def build():
+            nonlocal dlg
+            dlg = tk.Toplevel(self.root)
+            dlg.title("Conteúdo misto detectado")
+            dlg.transient(self.root)
+            dlg.grab_set()
+            dlg.geometry("600x360")
+            frm = ttk.Frame(dlg, padding=12)
+            frm.pack(fill="both", expand=True)
+            ttk.Label(
+                frm, justify="left", wraplength=560,
+                text=(
+                    "A pasta selecionada contém arquivos DICOM de tipos diferentes. "
+                    "O DICOMDIR para importação no TPS (Monaco) aceita apenas uma "
+                    "série CT. Escolha como proceder:"
+                ),
+            ).pack(anchor="w")
+            text = tk.Text(frm, height=10, wrap="word", font=("Courier", 9))
+            text.pack(fill="both", expand=True, pady=(8, 8))
+            for line in cls.summary_lines():
+                text.insert("end", f"• {line}\n")
+            text.configure(state="disabled")
+
+            btns = ttk.Frame(frm)
+            btns.pack(fill="x")
+            if cls.kept_ct:
+                ttk.Button(
+                    btns, text=f"Usar apenas os {len(cls.kept_ct)} CT",
+                    command=lambda: set_choice("ct_only"),
+                ).pack(side="left", padx=4)
+            if cls.kept_sc:
+                lbl = "Converter SC → CT"
+                if cls.kept_ct:
+                    lbl += f" e juntar aos {len(cls.kept_ct)} CT existentes"
+                ttk.Button(
+                    btns, text=lbl,
+                    command=lambda: set_choice("convert_sc"),
+                ).pack(side="left", padx=4)
+            ttk.Button(btns, text="Cancelar",
+                       command=lambda: set_choice("cancel")).pack(side="right")
+            self.root.wait_window(dlg)
+
+        dlg = None
+        event = threading.Event()
+
+        def runner():
+            build()
+            event.set()
+
+        self.root.after(0, runner)
+        event.wait()
+        return result["choice"]
 
     # --------------------------------------------------------------- helpers
     def _run_in_thread(self, fn, *args) -> None:

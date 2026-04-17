@@ -13,6 +13,7 @@ from .fileset import build_and_write
 from .logging_setup import setup_logging
 from .report import print_summary
 from .reorg import plan_layout, sanitize_fileset_id
+from .filtering import classify as classify_sop
 from .rewrap import diagnose as diagnose_rewrap
 from .rewrap import rewrap_series
 from .scan import scan_directory
@@ -95,6 +96,18 @@ def run(args: argparse.Namespace) -> int:
         views = list_slices(scanned, descriptions)
         print(render_table(views))
         return 0
+
+    classification = classify_sop(scanned)
+    if classification.is_mixed or classification.dropped:
+        print("Classificação por SOP Class:", file=sys.stderr)
+        for line in classification.summary_lines():
+            print(f"  • {line}", file=sys.stderr)
+    kept = classification.kept_ct + classification.kept_sc
+    if not kept:
+        print("ERRO: nenhum arquivo CT Image Storage ou Secondary Capture "
+              "encontrado na pasta.", file=sys.stderr)
+        return 2
+    scanned = kept
 
     if args.trim or args.trim_remove or args.trim_keep:
         scanned = _apply_trim_flow(scanned, args, descriptions)
