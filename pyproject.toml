@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dicomdir-gen"
+version = "0.1.0"
+description = "Gerador de arquivo DICOMDIR padrão PS3.10 para séries CT destinadas a TPS de radioterapia (validado contra Monaco/Elekta)."
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [{ name = "Mateus Hilário" }]
+license = { text = "MIT" }
+dependencies = [
+    "pydicom>=2.4,<4",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7", "pytest-cov"]
+
+[project.scripts]
+dicomdir-gen = "dicomdir_gen.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
